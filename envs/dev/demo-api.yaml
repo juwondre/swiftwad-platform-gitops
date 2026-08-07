@@ -40,7 +40,7 @@ ingress:
   host: ""                     # e.g. dev.demo-api.swiftwad.com
   public: false
   certificateArn: arn:aws:acm:us-east-1:905418331655:certificate/0ae80028-4f78-4e82-ac89-10ec9480ef5f
-  wafAclArn: __WAF_ACL_ARN__
+  wafAclArn: arn:aws:wafv2:us-east-1:905418331655:regional/webacl/apps-public/2ca4c11b-9513-4e4e-b1eb-5b3663e44dea
 
 # Namespace isolation: default-deny, plus load balancer in, DNS out, metrics
 # scraped. Enforced only because the vpc-cni addon has network policy enabled

@@ -40,7 +40,7 @@ spec:
               - platform.swiftwad.com
             zoneIdFilters:
               - Z0448614337KG0YUUT6NR
-              - __PLATFORM_ZONE_ID__
+              - Z080358927GCAFA04RO1M
             txtOwnerId: swiftwad-{{env}}
             serviceAccount:
               create: true

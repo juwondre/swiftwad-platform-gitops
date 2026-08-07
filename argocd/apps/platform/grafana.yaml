@@ -83,7 +83,7 @@ spec:
                 uid: platform-metrics
                 access: proxy
                 # AMP query endpoint from `terraform output observability`.
-                url: __AMP_QUERY_URL__
+                url: https://aps-workspaces.us-east-1.amazonaws.com/workspaces/ws-030f8df3-b174-42bf-bf99-1e0ed5bb8923/
                 isDefault: true
                 jsonData:
                   httpMethod: POST

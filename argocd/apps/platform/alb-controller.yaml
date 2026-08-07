@@ -29,7 +29,7 @@ spec:
           valuesObject:
             clusterName: swiftwad-{{env}}
             region: us-east-1
-            vpcId: __VPC_ID__
+            vpcId: vpc-05e45392db5339905
             serviceAccount:
               create: true
               name: aws-load-balancer-controller   # pinned — helm release name is <app>-<env>; a renamed SA breaks IRSA trust

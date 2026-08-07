@@ -39,7 +39,7 @@ spec:
                   eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/amp-write-swiftwad-{{env}}
               prometheusSpec:
                 remoteWrite:
-                  - url: __AMP_REMOTE_WRITE_URL__
+                  - url: https://aps-workspaces.us-east-1.amazonaws.com/workspaces/ws-030f8df3-b174-42bf-bf99-1e0ed5bb8923/api/v1/remote_write
                     sigv4:
                       region: us-east-1
                     writeRelabelConfigs:
