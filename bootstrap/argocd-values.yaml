@@ -1,0 +1,89 @@
+# Helm values for the ArgoCD hub install on swiftwad-staging.
+# helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace -f bootstrap/argocd-values.yaml
+configs:
+  cm:
+    url: https://argocd.platform.swiftwad.com
+
+    # Everyone logs in with their GitHub identity; org team membership arrives
+    # as groups ("juwondre:<team-slug>") for RBAC. Credentials come from
+    # Secrets Manager via ExternalSecret argocd-dex-github.
+    dex.config: |
+      connectors:
+        - type: github
+          id: github
+          name: GitHub
+          config:
+            clientID: $argocd-dex-github:clientID
+            clientSecret: $argocd-dex-github:clientSecret
+            orgs:
+              - name: juwondre
+            teamNameField: slug
+      # Kargo authenticates through this same Dex (PKCE public client).
+      staticClients:
+        - id: kargo
+          name: Kargo
+          public: true
+          redirectURIs:
+            - https://kargo.platform.swiftwad.com/login
+
+  params:
+    # TLS terminates at the ALB; plain HTTP between ALB and argocd-server.
+    server.insecure: true
+
+  rbac:
+    # policy.default stays empty: an authenticated GitHub user with no mapped
+    # team gets nothing.
+    policy.csv: |
+      # GLOBAL policy = the platform team only. Per-TEAM access is deliberately
+      # NOT here: it lives in each team's AppProject under spec.roles, so adding
+      # a team is one new file in the gitops repo instead of an edit to the
+      # platform's own Helm values. See docs/MULTI-TEAM.md.
+      p, role:platform-admin, applications, *, */*, allow
+      p, role:platform-admin, logs, get, */*, allow
+      p, role:platform-admin, exec, create, */*, allow
+      p, role:platform-admin, projects, get, *, allow
+      p, role:platform-admin, clusters, get, *, allow
+      p, role:platform-admin, repositories, get, *, allow
+      g, juwondre:engineering, role:platform-admin
+    policy.default: ""
+    scopes: "[groups]"
+
+server:
+  replicas: 2
+
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+
+  ingress:
+    enabled: true
+    ingressClassName: alb
+    hostname: argocd.platform.swiftwad.com
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internal          # platform plane is NEVER public
+      alb.ingress.kubernetes.io/group.name: platform-internal
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+      alb.ingress.kubernetes.io/ssl-redirect: "443"
+      alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:905418331655:certificate/0ae80028-4f78-4e82-ac89-10ec9480ef5f
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+      # Kargo's UI reads Dex's OIDC endpoints cross-origin from the browser;
+      # ArgoCD's embedded Dex drops web.allowedOrigins, so the ALB injects CORS.
+      alb.ingress.kubernetes.io/listener-attributes.HTTPS-443: routing.http.response.access_control_allow_origin.header_value=https://kargo.platform.swiftwad.com
+
+controller:
+  replicas: 1
+
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+
+repoServer:
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true

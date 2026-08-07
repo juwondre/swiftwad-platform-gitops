@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-api-dev
+  namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: demo-api-delivery:dev
+spec:
+  project: applications
+  sources:
+    - repoURL: https://github.com/juwondre/swiftwad-platform-gitops
+      targetRevision: main
+      path: charts/app-template
+      helm:
+        valueFiles:
+          - $values/envs/dev/demo-api.yaml
+    - repoURL: https://github.com/juwondre/swiftwad-platform-gitops
+      targetRevision: main
+      ref: values
+  destination:
+    name: swiftwad-dev
+    namespace: demo-api
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

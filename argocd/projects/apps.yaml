@@ -1,0 +1,66 @@
+# The first team's project. One AppProject per team is what isolates them from
+# each other — see docs/MULTI-TEAM.md, and scripts/add-team.sh to create more.
+#
+# The RBAC lives HERE rather than in the global policy.csv on purpose. policy.csv
+# sits in the ArgoCD Helm values and is rendered once at bootstrap, so putting
+# team grants there would mean editing the platform's own config every time a
+# team is added. Declared inside the project, adding a team is one new file.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: applications
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  description: Applications owned by applications
+
+  # Only this gitops repo can be a source. Applications cannot point at an
+  # arbitrary repo of manifests, so what runs is always what was reviewed here.
+  sourceRepos:
+    - https://github.com/juwondre/swiftwad-platform-gitops
+
+  # A project may only deploy into its OWN namespaces. The `<team>-*` pattern is
+  # what lets a team add a service without anyone editing this file; the bare
+  # demo-api entry covers the service seeded at build time, which predates the
+  # convention. New services should use the prefixed form.
+  destinations:
+    - name: swiftwad-dev
+      namespace: 'applications-*'
+    - name: in-cluster
+      namespace: 'applications-*'
+    - name: swiftwad-dev
+      namespace: demo-api
+    - name: in-cluster
+      namespace: demo-api
+
+  # Namespace creation only; everything else must be namespaced.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  # A team cannot grant itself more room or open its own network path.
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+
+  # ── who can do what, inside this project only ────────────────────────────
+  # Verified live: an identity holding a project role gets PermissionDenied on
+  # another project's Application, and `app list` returns nothing outside its
+  # own project. That is the isolation, and it depends on `policy.default: ""`
+  # in the ArgoCD values — an authenticated user with no matching grant has no
+  # permissions at all rather than falling back to a readonly default.
+  roles:
+    - name: developer
+      description: See and sync this team's applications. Cannot touch other teams'.
+      policies:
+        - p, proj:applications:developer, applications, get, applications/*, allow
+        - p, proj:applications:developer, applications, sync, applications/*, allow
+        - p, proj:applications:developer, logs, get, applications/*, allow
+      groups:
+        - juwondre:engineering
+

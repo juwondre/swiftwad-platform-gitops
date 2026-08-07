@@ -1,0 +1,146 @@
+# Defaults for the app-template chart.
+# Each service provides its own values file on top of this. Anything a service
+# app needs that isn't expressible here is a conversation with the platform
+# team, not a custom template.
+
+# -- Service identity. Set per app.
+app:
+  name: ""            # required, e.g. "billing-api"
+  team: ""            # required, owning team slug, used for labels and alert routing
+
+image:
+  # Full ECR repository URI, no tag. e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com/billing-api
+  repository: ""
+  # Immutable tag set by CI (git SHA). "latest" is rejected by the schema.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# Port the container listens on. Must be > 1024 (conformance doc §1).
+containerPort: 8080
+
+service:
+  port: 80
+
+# Probes are required — the schema fails without both paths (conformance doc §4).
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  readiness:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 5
+  # Optional: for slow starters. Set enabled: true and tune failureThreshold.
+  startup:
+    enabled: false
+    path: /healthz
+    failureThreshold: 30
+    periodSeconds: 5
+
+# Requests and limits are required (conformance doc §8).
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Tracing: when enabled the platform injects the OTLP endpoint and service
+# name, so a vanilla OpenTelemetry SDK exports traces with no app config.
+tracing:
+  enabled: false
+  endpoint: http://adot-collector-opentelemetry-collector.observability.svc:4317
+
+# Metrics scraping: when enabled the chart emits a ServiceMonitor so the
+# platform's Prometheus agent discovers the service automatically. Requires the
+# app to expose Prometheus metrics on the path below (conformance doc §9).
+metrics:
+  enabled: false
+  path: /metrics
+  interval: 30s
+
+# Plain (non-secret) environment variables.
+# env:
+#   LOG_LEVEL: info
+#   FEATURE_X_ENABLED: "true"
+env: {}
+
+# Secrets pulled from AWS Secrets Manager via External Secrets Operator and
+# injected as env vars. Services list the env var name and the Secrets Manager
+# key; the platform provisions the secret itself.
+# externalSecrets:
+#   - envName: DATABASE_URL
+#     remoteKey: billing-api/database-url
+externalSecrets: []
+
+# IAM role for service account (IRSA). Set by platform team when the app
+# needs AWS API access; leave empty otherwise.
+serviceAccount:
+  roleArn: ""
+
+ingress:
+  enabled: false
+  host: ""            # e.g. billing.dev.example.com — set per environment overlay
+  path: /
+  className: alb
+
+  # SERVICE PLANE exposure. false (default) = internal ALB, reachable only from
+  # the corporate network — correct for internal APIs and for staging copies of
+  # public services. true = internet-facing ALB with WAF attached.
+  # Platform tooling (ArgoCD/Kargo/Grafana) is NEVER public and is not served by
+  # this chart at all; see docs/NETWORKING.md.
+  public: false
+
+  # Shared ALBs keep cost flat as services multiply (one ALB per group rather
+  # than one per service). Overridable if a service needs its own.
+  group: ""          # defaults to apps-public / apps-internal by `public`
+  certificateArn: ""  # REQUIRED when public: true — there is no default. A service on
+                      # its own domain needs a cert covering THAT domain.
+  wafAclArn: ""       # applied only when public
+  annotations: {}     # merged last — per-service escape hatch
+
+# Namespace-level network isolation. Default-deny plus the flows a service on
+# this platform actually needs (load balancer in, DNS out, metrics scraped).
+#
+# INERT WITHOUT THE CNI FLAG: EKS ships with NetworkPolicy enforcement off.
+# terraform/eks.tf sets enableNetworkPolicy on the vpc-cni addon; if that is
+# ever reverted these manifests apply and enforce nothing.
+networkPolicy:
+  enabled: true
+  # Only used when ingress.enabled — a service with no load balancer in front of
+  # it gets NO CIDR exception, and is therefore fully isolated from other
+  # namespaces. Services behind an ALB accept traffic from these ranges on the
+  # container port.
+  vpcCidr: ""            # rendered from the environment sheet
+  loadBalancerCidrs: []  # defaults to [vpcCidr]. Narrow to your PUBLIC subnet
+                         # CIDRs for internet-facing services and cross-team
+                         # access on the service port closes completely.
+  allowExternalEgress: true
+  extraIngress: []       # e.g. another namespace that must call this service
+  extraEgress: []        # e.g. a specific database CIDR
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# PodDisruptionBudget — on by default so node rotations can't take out a service.
+pdb:
+  enabled: true
+  minAvailable: 1
+
+# Ephemeral scratch space mounted at /tmp. Root filesystem is always read-only.
+scratchVolume:
+  sizeLimit: 256Mi
+
+# Termination grace period (conformance doc §5). Raise only with platform sign-off.
+terminationGracePeriodSeconds: 30
+
+# Security context is intentionally NOT configurable per app. Values here are
+# informational; the deployment template hardcodes the equivalent settings.
+# Exceptions go through the platform team.

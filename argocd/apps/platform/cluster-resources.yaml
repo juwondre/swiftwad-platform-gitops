@@ -1,0 +1,37 @@
+# Resources every cluster needs, delivered from this repo rather than a chart.
+# Currently the ClusterSecretStore: external-secrets runs on all clusters, but
+# without a store on each one an application's externalSecrets resolve to nothing.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: cluster-resources
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: in-cluster
+            env: staging
+          - cluster: swiftwad-dev
+            env: dev
+  template:
+    metadata:
+      name: cluster-resources-{{env}}
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/juwondre/swiftwad-platform-gitops
+        targetRevision: main
+        path: cluster-resources
+      destination:
+        name: '{{cluster}}'
+        namespace: external-secrets
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - SkipDryRunOnMissingResource=true

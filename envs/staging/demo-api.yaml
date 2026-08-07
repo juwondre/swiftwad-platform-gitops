@@ -1,0 +1,49 @@
+# Staging values for demo-api. image.tag changes land here via Kargo
+# promotion only, after the same tag is verified in dev.
+app:
+  name: demo-api
+  team: engineering
+
+image:
+  repository: 905418331655.dkr.ecr.us-east-1.amazonaws.com/demo-api
+  tag: init
+
+containerPort: 8080
+
+replicaCount: 2
+
+probes:
+  liveness:
+    path: /healthz
+  readiness:
+    path: /readyz
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+env:
+  APP_ENV: staging
+
+# Exposure. Default is the INTERNAL ALB — a service becomes reachable from the
+# internet only by deliberately setting public: true here and getting the change
+# reviewed. certificateArn and wafAclArn are pre-filled for the platform domain;
+# a service on its own domain needs its own cert ARN.
+ingress:
+  enabled: false
+  host: ""                     # e.g. staging.demo-api.swiftwad.com
+  public: false
+  certificateArn: arn:aws:acm:us-east-1:905418331655:certificate/0ae80028-4f78-4e82-ac89-10ec9480ef5f
+  wafAclArn: __WAF_ACL_ARN__
+
+# Namespace isolation: default-deny, plus load balancer in, DNS out, metrics
+# scraped. Enforced only because the vpc-cni addon has network policy enabled
+# (terraform/eks.tf) — see gitops docs/MULTI-TEAM.md for what it does and does
+# not stop between teams.
+networkPolicy:
+  enabled: true
+  vpcCidr: 10.20.0.0/16

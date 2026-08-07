@@ -1,0 +1,18 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  # Must NOT equal the service's namespace (demo-api) — a Project owns a
+  # hub namespace named after itself, and the staging workload already
+  # occupies demo-api there.
+  name: demo-api-delivery
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: demo-api-delivery
+  namespace: demo-api-delivery
+spec:
+  promotionPolicies:
+    # New images flow to dev with no human involved; staging stays manual.
+    - stage: dev
+      autoPromotionEnabled: true

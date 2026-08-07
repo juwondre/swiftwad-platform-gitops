@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: aws-load-balancer-controller
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  generators:
+    - list:
+        elements:
+          # The hub, then every spoke. Workload-serving components run on ALL
+          # of them: an ingress on a cluster without a controller is silently
+          # never fulfilled (found live).
+          - cluster: in-cluster
+            env: staging
+          - cluster: swiftwad-dev
+            env: dev
+  template:
+    metadata:
+      name: aws-load-balancer-controller-{{env}}
+    spec:
+      project: platform
+      source:
+        repoURL: https://aws.github.io/eks-charts
+        chart: aws-load-balancer-controller
+        targetRevision: 1.13.0
+        helm:
+          valuesObject:
+            clusterName: swiftwad-{{env}}
+            region: us-east-1
+            vpcId: __VPC_ID__
+            serviceAccount:
+              create: true
+              name: aws-load-balancer-controller   # pinned — helm release name is <app>-<env>; a renamed SA breaks IRSA trust
+              annotations:
+                eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/alb-controller-swiftwad-{{env}}
+      destination:
+        name: '{{cluster}}'
+        namespace: kube-system
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true

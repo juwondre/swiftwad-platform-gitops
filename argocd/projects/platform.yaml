@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"   # projects before everything that references them
+spec:
+  description: Cluster platform components (ingress, dns, secrets) — internal only
+  sourceRepos:
+    - https://github.com/juwondre/swiftwad-platform-gitops
+    - https://aws.github.io/eks-charts
+    - https://kubernetes-sigs.github.io/external-dns/
+    - https://charts.external-secrets.io
+    # observability
+    - https://prometheus-community.github.io/helm-charts
+    - https://fluent.github.io/helm-charts
+    - https://grafana.github.io/helm-charts
+    - https://open-telemetry.github.io/opentelemetry-helm-charts
+  destinations:
+    # Platform components run on the hub AND every spoke; spoke server URLs are
+    # only known after terraform runs, so match on server wildcard. This project
+    # is internal-only (no application ever uses it) and already carries cluster-wide
+    # resource permissions — the application project stays tightly scoped instead.
+    - server: "*"
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

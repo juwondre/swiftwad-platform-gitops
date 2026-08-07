@@ -1,0 +1,58 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: external-dns
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  generators:
+    - list:
+        elements:
+          # The hub, then every spoke. Workload-serving components run on ALL
+          # of them: an ingress on a cluster without a controller is silently
+          # never fulfilled (found live).
+          - cluster: in-cluster
+            env: staging
+          - cluster: swiftwad-dev
+            env: dev
+  template:
+    metadata:
+      name: external-dns-{{env}}
+    spec:
+      project: platform
+      source:
+        repoURL: https://kubernetes-sigs.github.io/external-dns/
+        chart: external-dns
+        targetRevision: 1.15.2
+        helm:
+          valuesObject:
+            # Route53 via IRSA — no tokens, no secrets. (If this domain's public
+            # DNS is ever NOT Route53, check `dig NS` and switch providers.)
+            provider:
+              name: aws
+            policy: sync
+            # Both planes: the public zone for application services and the PRIVATE zone
+            # for platform tooling. Zone ids are explicit so nothing else in the
+            # account can be touched (see docs/NETWORKING.md).
+            domainFilters:
+              - swiftwad.com
+              - platform.swiftwad.com
+            zoneIdFilters:
+              - Z0448614337KG0YUUT6NR
+              - __PLATFORM_ZONE_ID__
+            txtOwnerId: swiftwad-{{env}}
+            serviceAccount:
+              create: true
+              name: external-dns   # pinned — helm release name is <app>-<env>; a renamed SA breaks IRSA trust
+              annotations:
+                eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/external-dns-swiftwad-{{env}}
+      destination:
+        name: '{{cluster}}'
+        namespace: external-dns
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

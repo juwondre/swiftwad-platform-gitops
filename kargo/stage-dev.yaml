@@ -1,0 +1,38 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: demo-api-delivery
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: demo-api
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ssh://git@github.com/juwondre/swiftwad-platform-gitops.git
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/envs/dev/demo-api.yaml
+            updates:
+              - key: image.tag
+                value: ${{ imageFrom("905418331655.dkr.ecr.us-east-1.amazonaws.com/demo-api").Tag }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "kargo: promote demo-api to dev"
+        - uses: git-push
+          config:
+            path: ./repo
+        - uses: argocd-update
+          config:
+            apps:
+              - name: demo-api-dev

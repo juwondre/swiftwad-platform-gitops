@@ -1,0 +1,117 @@
+# Metrics and log collectors. These are WORKLOAD-serving: every cluster that
+# runs application workloads needs them, or that environment is invisible in the
+# dashboards. Backends (AMP, CloudWatch) are AWS-managed and per-account; these
+# are the in-cluster agents that feed them, one set per cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: prometheus-agent
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: in-cluster
+            env: staging
+          - cluster: swiftwad-dev
+            env: dev
+  template:
+    metadata:
+      name: prometheus-agent-{{env}}
+    spec:
+      project: platform
+      source:
+        repoURL: https://prometheus-community.github.io/helm-charts
+        chart: kube-prometheus-stack
+        targetRevision: 68.3.0
+        helm:
+          valuesObject:
+            # Agent mode: scrape and remote-write, keep nothing locally — the
+            # clusters stay disposable and retention is AMP's problem.
+            prometheus:
+              agentMode: true
+              serviceAccount:
+                create: true
+                name: prometheus-agent   # pinned — release name is <app>-<env>
+                annotations:
+                  eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/amp-write-swiftwad-{{env}}
+              prometheusSpec:
+                remoteWrite:
+                  - url: __AMP_REMOTE_WRITE_URL__
+                    sigv4:
+                      region: us-east-1
+                    writeRelabelConfigs:
+                      # Tag every series with its source cluster so one AMP
+                      # workspace serves dashboards for all environments.
+                      - targetLabel: cluster
+                        replacement: swiftwad-{{env}}
+                # Discover ServiceMonitors from every namespace, application namespaces included.
+                serviceMonitorSelectorNilUsesHelmValues: false
+                podMonitorSelectorNilUsesHelmValues: false
+            # Grafana and Alertmanager are hub-only aggregators, not collectors.
+            grafana:
+              enabled: false
+            alertmanager:
+              enabled: false
+      destination:
+        name: '{{cluster}}'
+        namespace: observability
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true    # this chart's CRDs exceed the annotation size limit
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: fluent-bit
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: in-cluster
+            env: staging
+          - cluster: swiftwad-dev
+            env: dev
+  template:
+    metadata:
+      name: fluent-bit-{{env}}
+    spec:
+      project: platform
+      source:
+        repoURL: https://fluent.github.io/helm-charts
+        chart: fluent-bit
+        targetRevision: 0.48.5
+        helm:
+          valuesObject:
+            serviceAccount:
+              create: true
+              name: fluent-bit      # pinned — release name is <app>-<env>
+              annotations:
+                eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/fluentbit-swiftwad-{{env}}
+            config:
+              outputs: |
+                [OUTPUT]
+                    Name cloudwatch_logs
+                    Match kube.*
+                    region us-east-1
+                    log_group_name /swiftwad/workloads
+                    log_stream_prefix {{env}}-
+                    auto_create_group false
+      destination:
+        name: '{{cluster}}'
+        namespace: observability
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

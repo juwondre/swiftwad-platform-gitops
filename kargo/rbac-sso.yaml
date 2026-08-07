@@ -1,0 +1,139 @@
+# Maps OIDC identities (GitHub org teams via Dex "groups" claim) to Kargo
+# permissions. A logged-in user acts with the union of every ServiceAccount
+# whose claim annotations match.
+#
+# Cluster-scoped layer: SAs in kargo-global (registered via
+# api.oidc.globalServiceAccounts.namespaces) — the UI needs at least list on
+# projects to render its landing page.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-global
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sso-release-managers-global
+  namespace: kargo-global
+  annotations:
+    rbac.kargo.akuity.io/claim.groups: juwondre:engineering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kargo-sso-release-managers-admin
+subjects:
+  - kind: ServiceAccount
+    name: sso-release-managers-global
+    namespace: kargo-global
+roleRef:
+  kind: ClusterRole
+  name: kargo-admin
+  apiGroup: rbac.authorization.k8s.io
+---
+# The team that OWNS this service. Same minimal cluster scope: enough to render
+# the UI landing page, not enough to enter another team's project.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sso-team-global
+  namespace: kargo-global
+  annotations:
+    rbac.kargo.akuity.io/claim.groups: juwondre:engineering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kargo-sso-team-lister
+subjects:
+  - kind: ServiceAccount
+    name: sso-team-global
+    namespace: kargo-global
+roleRef:
+  kind: ClusterRole
+  name: kargo-project-lister
+  apiGroup: rbac.authorization.k8s.io
+---
+# Read-only users get just enough cluster scope to render the project list.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kargo-project-lister
+rules:
+  - apiGroups: ["kargo.akuity.io"]
+    resources: ["projects"]
+    verbs: ["get", "list", "watch"]
+---
+# Project layer: what each team can do INSIDE this project.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sso-release-managers
+  namespace: demo-api-delivery
+  annotations:
+    rbac.kargo.akuity.io/claim.groups: juwondre:engineering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sso-release-managers-admin
+  namespace: demo-api-delivery
+subjects:
+  - kind: ServiceAccount
+    name: sso-release-managers
+    namespace: demo-api-delivery
+roleRef:
+  kind: ClusterRole
+  name: kargo-admin
+  apiGroup: rbac.authorization.k8s.io
+---
+# The promote verb — the release-manager grant. Per-stage delegation later is
+# resourceNames: ["staging"] vs ["prod"] on separate Roles/teams.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stage-promoter
+  namespace: demo-api-delivery
+rules:
+  - apiGroups: ["kargo.akuity.io"]
+    resources: ["stages"]
+    verbs: ["promote"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sso-release-managers-promote
+  namespace: demo-api-delivery
+subjects:
+  - kind: ServiceAccount
+    name: sso-release-managers
+    namespace: demo-api-delivery
+roleRef:
+  kind: Role
+  name: stage-promoter
+  apiGroup: rbac.authorization.k8s.io
+---
+# The owning team watches its own pipeline. Deliberately kargo-viewer and NOT
+# stage-promoter: seeing a promotion and performing one are different rights,
+# and promotion stays with the platform team.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sso-team-viewers
+  namespace: demo-api-delivery
+  annotations:
+    rbac.kargo.akuity.io/claim.groups: juwondre:engineering
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sso-team-viewers
+  namespace: demo-api-delivery
+subjects:
+  - kind: ServiceAccount
+    name: sso-team-viewers
+    namespace: demo-api-delivery
+roleRef:
+  kind: ClusterRole
+  name: kargo-viewer
+  apiGroup: rbac.authorization.k8s.io

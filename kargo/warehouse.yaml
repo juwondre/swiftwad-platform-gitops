@@ -1,0 +1,14 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: demo-api
+  namespace: demo-api-delivery
+spec:
+  # 30s polling: a merge surfaces in dev about one CI build later.
+  interval: 30s
+  subscriptions:
+    - image:
+        repoURL: 905418331655.dkr.ecr.us-east-1.amazonaws.com/demo-api
+        # Tags are git SHAs, not semver — pick by image build time.
+        imageSelectionStrategy: NewestBuild
+        discoveryLimit: 5

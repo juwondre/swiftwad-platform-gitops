@@ -1,0 +1,101 @@
+{{- if .Values.networkPolicy.enabled }}
+# Default-deny for this service's namespace, plus the narrow set of flows a
+# service on this platform legitimately needs.
+#
+# ENFORCEMENT: this is inert unless the VPC CNI addon has network policy turned
+# on (`enableNetworkPolicy = "true"` — see platform-infra/terraform/eks.tf). EKS
+# ships with it OFF, in which case these manifests apply cleanly and enforce
+# nothing. If you are unsure, check the node agent:
+#   kubectl -n kube-system get ds aws-node \
+#     -o jsonpath='{.spec.template.spec.containers[1].args}' | grep network-policy
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "app.name" . }}-default-deny
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  podSelector: {}          # every pod in this namespace
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "app.name" . }}-allow
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "app.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+
+  ingress:
+    {{- if .Values.ingress.enabled }}
+    # The load balancer, and ONLY emitted when this service is actually fronted
+    # by one. With target-type: ip the ALB connects straight to the pod IP from
+    # its own ENI, which lives in this VPC — so this has to be a CIDR rule, not
+    # a pod selector.
+    #
+    # THE TRADE-OFF, MEASURED: with the AWS VPC CNI pods also draw IPs from the
+    # VPC, so a CIDR covering the ALB covers other teams' pods too. Verified on
+    # a live cluster — with this rule another namespace still reaches the
+    # service port, while every other port is refused.
+    #
+    # To close that gap, set loadBalancerCidrs to just the subnets your load
+    # balancers occupy. For an internet-facing service those are the PUBLIC
+    # subnets, which host no pods, and the isolation becomes complete. Internal
+    # ALBs share the private subnets with pods, so there the exposure stands —
+    # mutual TLS is the real answer at that point.
+    - from:
+        {{- range .Values.networkPolicy.loadBalancerCidrs | default (list .Values.networkPolicy.vpcCidr) }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - port: {{ .Values.containerPort }}
+          protocol: TCP
+    {{- end }}
+    {{- if .Values.metrics.enabled }}
+    # Prometheus scraping, from the observability namespace only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - port: {{ .Values.metrics.port | default .Values.containerPort }}
+          protocol: TCP
+    {{- end }}
+    {{- with .Values.networkPolicy.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+
+  egress:
+    # DNS. Without this nothing resolves and the failure looks like a bug in
+    # the application rather than a policy.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- if .Values.networkPolicy.allowExternalEgress }}
+    # Outbound: third-party APIs, AWS endpoints, in-VPC datastores.
+    #
+    # Deliberately NOT excluding the VPC CIDR here. Isolation is enforced on the
+    # RECEIVING side — another team's pods deny ingress from everything except
+    # the load balancer — so restricting egress adds little and reliably breaks
+    # in-VPC dependencies (RDS, ElastiCache, VPC endpoints) in ways that surface
+    # as confusing application timeouts. Narrow it per service with
+    # networkPolicy.extraEgress when a service genuinely warrants it.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+    {{- end }}
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

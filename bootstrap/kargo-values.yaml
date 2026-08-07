@@ -1,0 +1,39 @@
+# Non-secret helm values for the Kargo install on the hub cluster. Secrets
+# (admin password hash, token signing key) are injected by bootstrap.sh.
+api:
+  host: kargo.platform.swiftwad.com
+
+  # SSO through ArgoCD's Dex — one OAuth app, one org gate, both UIs.
+  oidc:
+    enabled: true
+    issuerURL: https://argocd.platform.swiftwad.com/api/dex
+    clientID: kargo
+    additionalScopes:
+      - groups
+    # Cluster-scoped grants (listing projects) come from claim-mapped
+    # ServiceAccounts in this namespace — see kargo/rbac-sso.yaml.
+    globalServiceAccounts:
+      namespaces:
+        - kargo-global
+
+  ingress:
+    enabled: true
+    ingressClassName: alb
+    pathType: Prefix
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internal          # platform plane is NEVER public
+      alb.ingress.kubernetes.io/group.name: platform-internal
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+      alb.ingress.kubernetes.io/ssl-redirect: "443"
+      alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:905418331655:certificate/0ae80028-4f78-4e82-ac89-10ec9480ef5f
+      # kargo-api serves its own TLS; ALB terminates public TLS and re-encrypts.
+      alb.ingress.kubernetes.io/backend-protocol: HTTPS
+      alb.ingress.kubernetes.io/healthcheck-protocol: HTTPS
+    tls:
+      enabled: false
+
+controller:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::905418331655:role/kargo-controller-swiftwad-staging
